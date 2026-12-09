@@ -71,15 +71,15 @@ test('repeated saves preserve a regular backup and produce readable documents', 
   });
 });
 
-test('failed rename preserves the existing destination and removes staging files', async () => {
+test('a directory at the destination is refused and left intact', async () => {
   await withServer(async (directory, call, docId) => {
-    const output = path.join(directory, 'existing-directory');
+    const output = path.join(directory, 'existing-directory.hwpx');
     await fs.mkdir(output);
     await fs.writeFile(path.join(output, 'original.txt'), 'ORIGINAL');
     const result = await call('save_document', {
       doc_id: docId, output_path: output, create_backup: false,
     });
-    assert.match(result.error, /Save failed; original document preserved/);
+    assert.match(result.error, /not a regular file/);
     assert.equal(await fs.readFile(path.join(output, 'original.txt'), 'utf8'), 'ORIGINAL');
     assert.equal((await fs.readdir(directory)).some(name => name.startsWith('.hwpx-save-')), false);
   });
@@ -124,7 +124,7 @@ for (const useRelativePath of [false, true]) {
         assert.equal(resaved.error, undefined);
         assert.ok((await fs.stat(output + '.bak')).size > 0);
         for (const tool of ['export_to_text', 'export_to_html']) {
-          const exportedPath = path.join(external, tool);
+          const exportedPath = path.join(external, tool === 'export_to_text' ? 'export.txt' : 'export.html');
           const exported = await call(tool, {
             doc_id: opened.doc_id,
             output_path: useRelativePath ? path.relative(directory, exportedPath) : exportedPath,

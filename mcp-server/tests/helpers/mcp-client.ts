@@ -53,13 +53,15 @@ export class McpClient {
     return process.env.HWPX_MCP_SERVER || 'local';
   }
 
-  static async start(cwd: string): Promise<McpClient> {
+  /** `env` is added to this process's environment for the server only (e.g. HWPX_MCP_ALLOWED_DIRS). */
+  static async start(cwd: string, env: Record<string, string> = {}): Promise<McpClient> {
     const target = McpClient.serverTarget();
+    const options = { cwd, stdio: ['pipe', 'pipe', 'pipe'] as const, env: { ...process.env, ...env } };
     const proc = target.startsWith('npm:')
-      ? spawn('npx', ['-y', `@kimdayoun/hwpx-mcp@${target.slice(4)}`], { cwd, stdio: ['pipe', 'pipe', 'pipe'] })
+      ? spawn('npx', ['-y', `@kimdayoun/hwpx-mcp@${target.slice(4)}`], options)
       : spawn(process.env.HWPX_MCP_NODE || process.execPath,
         [target.startsWith('path:') ? target.slice(5) : path.resolve(__dirname, '../../dist/index.js')],
-        { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+        options);
     const client = new McpClient(proc as ChildProcessWithoutNullStreams);
     await client.request('initialize', {
       protocolVersion: '2024-11-05',

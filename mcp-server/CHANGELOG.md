@@ -5,6 +5,17 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 를 따르고,
 버전은 [유의적 버전](https://semver.org/lang/ko/) 을 따릅니다.
 
+## [Unreleased]
+
+### 보안
+- **도구 인자로 아무 경로에나 파일을 쓰고 읽던 문제(#3, CWE-73) 수정.** `save_document`·
+  `export_to_text`·`export_to_html`·`export_to_pdf`·`create_document` 의 출력 경로와
+  `open_document`·`insert_image`·`insert_image_in_cell`·`export_to_pdf` 의 입력 경로를
+  `src/PathPolicy.ts` 가 검사합니다. 허용 폴더(`HWPX_MCP_ALLOWED_DIRS`, 기본: 홈·임시·작업 폴더)
+  밖, `..` 탈출, 심볼릭 링크 탈출, 장치·네트워크 경로, 도구에 맞지 않는 확장자를 거절합니다.
+  - **바뀐 동작:** 내보내기 경로에 확장자가 맞아야 합니다(예: `export_to_text` 는 `.txt`/`.md`).
+    쓰기 대상 자리에 심볼릭 링크가 있으면 따라가지 않고 거절합니다.
+
 ## [0.3.7] - 2026-10-17
 
 새 도구 `export_to_pdf` 를 넣었습니다. 같은 e2e 24개에서 0.3.6 은 18개, 이 버전은 23개를

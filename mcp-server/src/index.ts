@@ -13,6 +13,7 @@ import { HangingIndentCalculator } from './HangingIndentCalculator';
 import { findMalformedXmlParts } from './XmlWellFormed';
 import { success, error, findMissingArgs as missingArgsOf } from './ToolResult';
 import { exportPdf, type PdfEngineRequest } from './PdfExport';
+import { resolveReadPath, resolveWritePath, EXTENSIONS } from './PathPolicy';
 
 const MCP_VERSION: string = require('../package.json').version;
 console.error(`[HWPX MCP] Server starting - ${MCP_VERSION} - ${new Date().toISOString()}`);
@@ -128,7 +129,7 @@ Example: get_tool_guide({ workflow: "template" })`,
       type: 'object',
       properties: {
         doc_id: { type: 'string', description: 'Document ID' },
-        output_path: { type: 'string', description: 'Absolute or relative output path. Required for documents from create_document that were not given a file_path. Also accepted as file_path.' },
+        output_path: { type: 'string', description: 'Absolute or relative .hwpx path inside an allowed directory (HWPX_MCP_ALLOWED_DIRS; default: home, temp and working directory). Required for documents from create_document that were not given a file_path. Also accepted as file_path.' },
         create_backup: { type: 'boolean', description: 'Create .bak backup before saving (default: true)' },
         verify_integrity: { type: 'boolean', description: 'Verify saved file integrity (default: true)' },
       },
@@ -1221,7 +1222,7 @@ batch_fill_table({
       type: 'object',
       properties: {
         doc_id: { type: 'string', description: 'Document ID' },
-        output_path: { type: 'string', description: 'Output file path' },
+        output_path: { type: 'string', description: 'Output .txt or .md path inside an allowed directory (HWPX_MCP_ALLOWED_DIRS; default: home, temp and working directory)' },
       },
       required: ['doc_id', 'output_path'],
     },
@@ -1233,7 +1234,7 @@ batch_fill_table({
       type: 'object',
       properties: {
         doc_id: { type: 'string', description: 'Document ID' },
-        output_path: { type: 'string', description: 'Output file path' },
+        output_path: { type: 'string', description: 'Output .html or .htm path inside an allowed directory (HWPX_MCP_ALLOWED_DIRS; default: home, temp and working directory)' },
       },
       required: ['doc_id', 'output_path'],
     },
@@ -2386,10 +2387,7 @@ Call get_tool_guide with: template, table, image, search, read, create`
 
       // === Document Management ===
       case 'open_document': {
-        const filePath = args?.file_path as string;
-        if (!filePath) return error('file_path is required');
-
-        const absolutePath = path.resolve(filePath);
+        const absolutePath = resolveReadPath(args?.file_path, EXTENSIONS.document, 'file_path');
         const data = fs.readFileSync(absolutePath);
         const docId = generateId();
 
@@ -2431,7 +2429,7 @@ Call get_tool_guide with: template, table, image, search, read, create`
               'it has no location on disk yet'
             );
           }
-          const savePath = path.resolve(requestedPath || doc.path);
+          const savePath = resolveWritePath(requestedPath || doc.path, EXTENSIONS.hwpx, 'output_path');
           const createBackup = args?.create_backup !== false; // default: true
           const verifyIntegrity = args?.verify_integrity !== false; // default: true
           let backupPath: string | null = null;
@@ -3516,17 +3514,18 @@ Call get_tool_guide with: template, table, image, search, read, create`
         const doc = getDoc(args?.doc_id as string);
         if (!doc) return error('Document not found');
 
+        const outputPath = resolveWritePath(args?.output_path, EXTENSIONS.text, 'output_path');
         const text = doc.getAllText();
-        const outputPath = args?.output_path as string;
         fs.writeFileSync(outputPath, text, 'utf-8');
         return success({ message: `Exported to ${outputPath}`, characters: text.length });
       }
 
       case 'export_to_pdf': {
-        const outputPath = args?.output_path as string;
         const docId = args?.doc_id as string | undefined;
-        const filePath = args?.file_path as string | undefined;
-        if (!docId === !filePath) return error('Give exactly one of doc_id or file_path');
+        const requestedFile = args?.file_path as string | undefined;
+        if (!docId === !requestedFile) return error('Give exactly one of doc_id or file_path');
+        const outputPath = resolveWritePath(args?.output_path, EXTENSIONS.pdf, 'output_path');
+        const filePath = requestedFile ? resolveReadPath(requestedFile, EXTENSIONS.document, 'file_path') : undefined;
         const engine = args?.engine as PdfEngineRequest | undefined;
         if (filePath) {
           return success(await exportPdf(filePath, outputPath, { engine }));
@@ -3578,7 +3577,7 @@ Call get_tool_guide with: template, table, image, search, read, create`
         }
 
         html += '</body></html>';
-        const outputPath = args?.output_path as string;
+        const outputPath = resolveWritePath(args?.output_path, EXTENSIONS.html, 'output_path');
         fs.writeFileSync(outputPath, html, 'utf-8');
         return success({ message: `Exported to ${outputPath}` });
       }
@@ -3797,7 +3796,7 @@ Call get_tool_guide with: template, table, image, search, read, create`
         if (!doc) return error('Document not found');
         if (doc.format === 'hwp') return error('HWP files are read-only');
 
-        const imagePath = args?.image_path as string;
+        const imagePath = resolveReadPath(args?.image_path, EXTENSIONS.image, 'image_path');
         if (!fs.existsSync(imagePath)) return error('Image file not found');
 
         // Resolve position using after_table, after_header, or direct indices
@@ -4012,7 +4011,7 @@ Call get_tool_guide with: template, table, image, search, read, create`
         if (!doc) return error('Document not found');
         if (doc.format === 'hwp') return error('HWP files are read-only');
 
-        const imagePath = args?.image_path as string;
+        const imagePath = resolveReadPath(args?.image_path, EXTENSIONS.image, 'image_path');
         if (!fs.existsSync(imagePath)) return error('Image file not found');
 
         const globalTblIdx = args?.table_index as number;
@@ -4407,7 +4406,7 @@ Call get_tool_guide with: template, table, image, search, read, create`
         const requestedPath = (args?.file_path as string) || (args?.output_path as string);
         let plannedPath: string | null = null;
         if (requestedPath) {
-          plannedPath = path.resolve(requestedPath);
+          plannedPath = resolveWritePath(requestedPath, EXTENSIONS.hwpx, 'file_path');
           const parentDirectory = path.dirname(plannedPath);
           if (!fs.existsSync(parentDirectory)) {
             return error(`Directory does not exist: ${parentDirectory}`);
