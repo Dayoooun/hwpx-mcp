@@ -73,6 +73,32 @@ npm run build
 }
 ```
 
+### 파일 접근 범위 (`HWPX_MCP_ALLOWED_DIRS`)
+
+서버는 도구 인자로 받은 경로를 아래 두 규칙으로 검사한 뒤에만 읽고 씁니다.
+
+1. **위치** — `..` 와 심볼릭 링크를 다 풀어낸 실제 위치가 허용 폴더 안이어야 합니다.
+   허용 폴더는 `HWPX_MCP_ALLOWED_DIRS` 로 정합니다(맥·리눅스는 `:`, 윈도우는 `;` 로 구분).
+   설정하지 않으면 홈 폴더, 시스템 임시 폴더, 서버 작업 폴더를 허용합니다.
+2. **종류** — 도구마다 자기 파일 종류만 다룹니다. 저장·`create_document` 는 `.hwpx`, 열기는
+   `.hwpx`/`.hwp`, `export_to_text` 는 `.txt`/`.md`, `export_to_html` 은 `.html`/`.htm`,
+   `export_to_pdf` 는 `.pdf`, 이미지 삽입은 이미지 확장자만 받습니다.
+
+쓰기 대상이 이미 있는데 일반 파일이 아니면(심볼릭 링크·폴더 등) 거절합니다.
+문서 폴더 하나로 좁히려면:
+
+```json
+{
+  "mcpServers": {
+    "hwpx-mcp": {
+      "command": "npx",
+      "args": ["-y", "@kimdayoun/hwpx-mcp"],
+      "env": { "HWPX_MCP_ALLOWED_DIRS": "/Users/me/Documents/hwpx" }
+    }
+  }
+}
+```
+
 ## 도구 목록 (126개)
 
 ### 문서 관리 (7개)

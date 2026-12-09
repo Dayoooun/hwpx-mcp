@@ -116,7 +116,8 @@ describe('export_to_pdf', () => {
     const viaAlias = await mcp.call('export_to_pdf', { file_path: file, output_path: path.join(workDir, '.', 'self.hwpx') });
     for (const r of [viaFile, viaDoc, viaAlias]) {
       expect(r.isError).toBe(true);
-      expect(r.raw).toMatch(/source document/);
+      // Since issue #3 the .pdf-only rule refuses this before the source-document check runs.
+      expect(r.raw).toMatch(/source document|must end with \.pdf/);
     }
     expect(fs.readFileSync(file).equals(before)).toBe(true);
   });
