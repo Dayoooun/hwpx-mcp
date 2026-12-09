@@ -7,7 +7,7 @@ import {
 import * as fs from 'fs';
 import * as path from 'path';
 import { HwpxDocument } from './HwpxDocument';
-import { resolveReadPath, readFileChecked, writeFileChecked, EXTENSIONS } from './PathPolicy';
+import { resolveReadPath, resolveWritePath, readFileChecked, writeFileChecked, EXTENSIONS } from './PathPolicy';
 
 // Document storage
 const openDocuments = new Map<string, HwpxDocument>();
@@ -1148,8 +1148,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         if (!doc) return error('Document not found');
         if (doc.format === 'hwp') return error('HWP files are read-only');
 
+        // Refuse a bad path before doc.save(), which clears the unsaved flag.
+        const requestedPath = resolveWritePath((args?.output_path as string) || doc.path, EXTENSIONS.hwpx, 'output_path');
         const data = await doc.save();
-        const savePath = writeFileChecked((args?.output_path as string) || doc.path, EXTENSIONS.hwpx, data, 'output_path');
+        const savePath = writeFileChecked(requestedPath, EXTENSIONS.hwpx, data, 'output_path');
 
         return success({ message: `Saved to ${savePath}` });
       }
