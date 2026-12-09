@@ -7,7 +7,7 @@ import {
 import * as fs from 'fs';
 import * as path from 'path';
 import { HwpxDocument } from './HwpxDocument';
-import { resolveReadPath, resolveWritePath, EXTENSIONS } from './PathPolicy';
+import { resolveReadPath, readFileChecked, writeFileChecked, EXTENSIONS } from './PathPolicy';
 
 // Document storage
 const openDocuments = new Map<string, HwpxDocument>();
@@ -1120,8 +1120,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     switch (name) {
       // === Document Management ===
       case 'open_document': {
-        const absolutePath = resolveReadPath(args?.file_path, EXTENSIONS.document, 'file_path');
-        const data = fs.readFileSync(absolutePath);
+        const { path: absolutePath, data } = readFileChecked(args?.file_path, EXTENSIONS.document, 'file_path');
         const docId = generateId();
 
         const doc = await HwpxDocument.createFromBuffer(docId, absolutePath, data);
@@ -1149,9 +1148,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         if (!doc) return error('Document not found');
         if (doc.format === 'hwp') return error('HWP files are read-only');
 
-        const savePath = resolveWritePath((args?.output_path as string) || doc.path, EXTENSIONS.hwpx, 'output_path');
         const data = await doc.save();
-        fs.writeFileSync(savePath, data);
+        const savePath = writeFileChecked((args?.output_path as string) || doc.path, EXTENSIONS.hwpx, data, 'output_path');
 
         return success({ message: `Saved to ${savePath}` });
       }
@@ -1616,9 +1614,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const doc = getDoc(args?.doc_id as string);
         if (!doc) return error('Document not found');
 
-        const outputPath = resolveWritePath(args?.output_path, EXTENSIONS.text, 'output_path');
         const text = doc.getAllText();
-        fs.writeFileSync(outputPath, text, 'utf-8');
+        const outputPath = writeFileChecked(args?.output_path, EXTENSIONS.text, text, 'output_path');
         return success({ message: `Exported to ${outputPath}`, characters: text.length });
       }
 
@@ -1653,8 +1650,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         }
 
         html += '</body></html>';
-        const outputPath = resolveWritePath(args?.output_path, EXTENSIONS.html, 'output_path');
-        fs.writeFileSync(outputPath, html, 'utf-8');
+        const outputPath = writeFileChecked(args?.output_path, EXTENSIONS.html, html, 'output_path');
         return success({ message: `Exported to ${outputPath}` });
       }
 
@@ -1829,7 +1825,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const imagePath = resolveReadPath(args?.image_path, EXTENSIONS.image, 'image_path');
         if (!fs.existsSync(imagePath)) return error('Image file not found');
 
-        const imageData = fs.readFileSync(imagePath);
+        const imageData = readFileChecked(imagePath, EXTENSIONS.image, 'image_path').data;
         const ext = path.extname(imagePath).toLowerCase();
         const mimeTypes: Record<string, string> = {
           '.png': 'image/png',

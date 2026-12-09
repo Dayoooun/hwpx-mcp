@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { resolveReadPath, resolveWritePath, allowedRoots, EXTENSIONS, ENV_ALLOWED_DIRS, PathPolicyError } from '../../src/PathPolicy';
+import { resolveReadPath, resolveWritePath, readFileChecked, writeFileChecked, allowedRoots, EXTENSIONS, ENV_ALLOWED_DIRS, MAX_PATH_LENGTH, PathPolicyError } from '../../src/PathPolicy';
 
 let workspace: string;
 let outside: string;
@@ -128,5 +128,44 @@ describe('allowedRoots', () => {
     expect(roots).toContain(fs.realpathSync(os.homedir()));
     expect(roots).toContain(fs.realpathSync(os.tmpdir()));
     expect(roots).toContain(fs.realpathSync(process.cwd()));
+  });
+});
+
+describe('long arguments', () => {
+  it('refuses a path longer than MAX_PATH_LENGTH before walking it', () => {
+    const long = path.join(workspace, 'a/'.repeat(MAX_PATH_LENGTH), 'x.hwpx');
+    const started = Date.now();
+    expect(() => resolveReadPath(long, EXTENSIONS.document)).toThrow(/longer than/);
+    expect(() => resolveWritePath(long, EXTENSIONS.hwpx)).toThrow(/longer than/);
+    expect(Date.now() - started).toBeLessThan(100);
+  });
+});
+
+describe('readFileChecked / writeFileChecked', () => {
+  it('writes and reads back a file inside the workspace', () => {
+    const target = path.join(workspace, 'out.txt');
+    expect(writeFileChecked(target, EXTENSIONS.text, '한글')).toBe(target);
+    fs.writeFileSync(target + '.md', 'x');
+    expect(fs.readFileSync(target, 'utf8')).toBe('한글');
+    writeFileChecked(target, EXTENSIONS.text, 'ab');
+    expect(fs.readFileSync(target, 'utf8')).toBe('ab');
+    expect(readFileChecked(target + '.md', EXTENSIONS.text).data.toString()).toBe('x');
+  });
+
+  it('refuses to write through a hard link and leaves both names unchanged', () => {
+    const victim = path.join(workspace, 'victim.cfg');
+    fs.writeFileSync(victim, 'DO NOT CHANGE');
+    const link = path.join(workspace, 'report.txt');
+    fs.linkSync(victim, link);
+    expect(() => writeFileChecked(link, EXTENSIONS.text, 'pwned')).toThrow(/hard links/);
+    expect(fs.readFileSync(victim, 'utf8')).toBe('DO NOT CHANGE');
+  });
+
+  it('refuses outside paths without creating anything', () => {
+    const target = path.join(outside, 'x.txt');
+    expect(() => writeFileChecked(target, EXTENSIONS.text, 'x')).toThrow(/outside/);
+    expect(fs.existsSync(target)).toBe(false);
+    fs.writeFileSync(path.join(outside, 'y.hwpx'), 'secret');
+    expect(() => readFileChecked(path.join(outside, 'y.hwpx'), EXTENSIONS.document)).toThrow(/outside/);
   });
 });

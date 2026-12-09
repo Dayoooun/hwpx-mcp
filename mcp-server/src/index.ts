@@ -13,7 +13,7 @@ import { HangingIndentCalculator } from './HangingIndentCalculator';
 import { findMalformedXmlParts } from './XmlWellFormed';
 import { success, error, findMissingArgs as missingArgsOf } from './ToolResult';
 import { exportPdf, type PdfEngineRequest } from './PdfExport';
-import { resolveReadPath, resolveWritePath, EXTENSIONS } from './PathPolicy';
+import { resolveReadPath, resolveWritePath, readFileChecked, writeFileChecked, EXTENSIONS } from './PathPolicy';
 
 const MCP_VERSION: string = require('../package.json').version;
 console.error(`[HWPX MCP] Server starting - ${MCP_VERSION} - ${new Date().toISOString()}`);
@@ -2387,8 +2387,7 @@ Call get_tool_guide with: template, table, image, search, read, create`
 
       // === Document Management ===
       case 'open_document': {
-        const absolutePath = resolveReadPath(args?.file_path, EXTENSIONS.document, 'file_path');
-        const data = fs.readFileSync(absolutePath);
+        const { path: absolutePath, data } = readFileChecked(args?.file_path, EXTENSIONS.document, 'file_path');
         const docId = generateId();
 
         const doc = await HwpxDocument.createFromBuffer(docId, absolutePath, data);
@@ -2506,6 +2505,8 @@ Call get_tool_guide with: template, table, image, search, read, create`
             }
 
             // Do not unlink first: a failed rename must leave the original document intact.
+            // doc.save() awaited above; check the destination again right before it is replaced.
+            resolveWritePath(savePath, EXTENSIONS.hwpx, 'output_path');
             fs.renameSync(tempPath, savePath);
             doc.setPath(savePath);
 
@@ -3514,9 +3515,8 @@ Call get_tool_guide with: template, table, image, search, read, create`
         const doc = getDoc(args?.doc_id as string);
         if (!doc) return error('Document not found');
 
-        const outputPath = resolveWritePath(args?.output_path, EXTENSIONS.text, 'output_path');
         const text = doc.getAllText();
-        fs.writeFileSync(outputPath, text, 'utf-8');
+        const outputPath = writeFileChecked(args?.output_path, EXTENSIONS.text, text, 'output_path');
         return success({ message: `Exported to ${outputPath}`, characters: text.length });
       }
 
@@ -3577,8 +3577,7 @@ Call get_tool_guide with: template, table, image, search, read, create`
         }
 
         html += '</body></html>';
-        const outputPath = resolveWritePath(args?.output_path, EXTENSIONS.html, 'output_path');
-        fs.writeFileSync(outputPath, html, 'utf-8');
+        const outputPath = writeFileChecked(args?.output_path, EXTENSIONS.html, html, 'output_path');
         return success({ message: `Exported to ${outputPath}` });
       }
 
@@ -3828,7 +3827,7 @@ Call get_tool_guide with: template, table, image, search, read, create`
           insertedAfter = `element ${afterIndex}`;
         }
 
-        const imageData = fs.readFileSync(imagePath);
+        const imageData = readFileChecked(imagePath, EXTENSIONS.image, 'image_path').data;
         const ext = path.extname(imagePath).toLowerCase();
         const mimeTypes: Record<string, string> = {
           '.png': 'image/png',
@@ -4026,7 +4025,7 @@ Call get_tool_guide with: template, table, image, search, read, create`
 
         const { section_index: secIdx, local_index: localTblIdx } = tableLocation;
 
-        const imageData = fs.readFileSync(imagePath);
+        const imageData = readFileChecked(imagePath, EXTENSIONS.image, 'image_path').data;
         const ext = path.extname(imagePath).toLowerCase();
         const mimeTypes: Record<string, string> = {
           '.png': 'image/png',

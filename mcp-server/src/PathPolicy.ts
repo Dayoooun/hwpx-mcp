@@ -26,6 +26,12 @@ export class PathPolicyError extends Error {}
 
 export const ENV_ALLOWED_DIRS = 'HWPX_MCP_ALLOWED_DIRS';
 
+/** Longer arguments are refused before any filesystem walk (PATH_MAX on Linux). */
+export const MAX_PATH_LENGTH = 4096;
+
+/** Not defined on Windows, where opening never follows a symlink in the last component silently. */
+const O_NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
+
 export const EXTENSIONS = {
   document: ['.hwpx', '.hwp'],
   hwpx: ['.hwpx'],
@@ -41,11 +47,11 @@ function realpathOfExisting(target: string): string {
   const tail: string[] = [];
   for (;;) {
     try {
-      return path.join(fs.realpathSync.native(existing), ...tail);
+      return path.join(fs.realpathSync.native(existing), ...tail.reverse());
     } catch {
       const parent = path.dirname(existing);
       if (parent === existing) return target;
-      tail.unshift(path.basename(existing));
+      tail.push(path.basename(existing));
       existing = parent;
     }
   }
@@ -72,6 +78,7 @@ function checkCommon(raw: unknown, label: string): string {
   if (typeof raw !== 'string' || raw.trim() === '') {
     throw new PathPolicyError(`${label} is required`);
   }
+  if (raw.length > MAX_PATH_LENGTH) throw new PathPolicyError(`${label} is longer than ${MAX_PATH_LENGTH} characters`);
   if (raw.includes('\0')) throw new PathPolicyError(`${label} contains a NUL byte`);
   // Windows device and UNC namespaces (\\.\PhysicalDrive0, \\?\C:\..., \\server\share).
   if (/^[\\/]{2}/.test(raw)) throw new PathPolicyError(`${label} must not be a device or network path`);
@@ -127,5 +134,55 @@ export function resolveWritePath(raw: unknown, allowedExtensions: readonly strin
   // The parent directory may itself be (or contain) a symlink; judge where it really is.
   const realParent = realpathOfExisting(path.dirname(resolved));
   checkInsideRoots(path.join(realParent, path.basename(resolved)), label, resolved);
+  return resolved;
+}
+
+function sameFile(a: fs.BigIntStats, b: fs.BigIntStats): boolean {
+  return a.dev === b.dev && a.ino === b.ino;
+}
+
+/**
+ * The checks above look at a path; another process could swap a directory in it
+ * for a symlink before the file is opened. Once a descriptor is open it no
+ * longer depends on the path, so judge the descriptor: it must be the file the
+ * path leads to *now*, and that file must still pass the policy.
+ */
+function verifyOpened(fd: number, resolved: string, allowedExtensions: readonly string[], label: string, forWrite: boolean): void {
+  const opened = fs.fstatSync(fd, { bigint: true });
+  if (!opened.isFile()) throw new PathPolicyError(`${label} is not a regular file: ${resolved}`);
+  // A hard link would let a write land in a file that lives elsewhere under another name.
+  if (forWrite && opened.nlink > 1n) throw new PathPolicyError(`${label} has other hard links; refusing to write: ${resolved}`);
+  const real = fs.realpathSync.native(resolved);
+  checkExtension(real, allowedExtensions, label);
+  checkInsideRoots(real, label, resolved);
+  if (!sameFile(opened, fs.statSync(real, { bigint: true }))) {
+    throw new PathPolicyError(`${label} changed while it was being opened: ${resolved}`);
+  }
+}
+
+/** Check, open and read a file in one step, so the bytes come from the file that was checked. */
+export function readFileChecked(raw: unknown, allowedExtensions: readonly string[], label = 'file_path'): { path: string; data: Buffer } {
+  const resolved = resolveReadPath(raw, allowedExtensions, label);
+  const fd = fs.openSync(resolved, 'r');
+  try {
+    verifyOpened(fd, resolved, allowedExtensions, label, false);
+    return { path: resolved, data: fs.readFileSync(fd) };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Check, open and write a file in one step. The last path component is never followed if it is a symlink. */
+export function writeFileChecked(raw: unknown, allowedExtensions: readonly string[], data: string | Uint8Array, label = 'output_path'): string {
+  const resolved = resolveWritePath(raw, allowedExtensions, label);
+  const fd = fs.openSync(resolved, fs.constants.O_WRONLY | fs.constants.O_CREAT | O_NOFOLLOW, 0o644);
+  try {
+    verifyOpened(fd, resolved, allowedExtensions, label, true);
+    // Truncate only after the checks, so a refused write leaves an existing file intact.
+    fs.ftruncateSync(fd, 0);
+    fs.writeFileSync(fd, data);
+  } finally {
+    fs.closeSync(fd);
+  }
   return resolved;
 }
