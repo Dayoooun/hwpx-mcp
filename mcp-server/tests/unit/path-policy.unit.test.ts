@@ -68,6 +68,14 @@ describe('resolveWritePath', () => {
     expect(() => resolveWritePath('//server/share/x.hwpx', EXTENSIONS.hwpx)).toThrow(/device or network/);
   });
 
+  it('accepts names that merely start with two dots', () => {
+    fs.mkdirSync(path.join(workspace, '..archive'));
+    for (const name of ['..report.hwpx', path.join('..archive', 'report.hwpx')]) {
+      const target = path.join(workspace, name);
+      expect(resolveWritePath(target, EXTENSIONS.hwpx)).toBe(target);
+    }
+  });
+
   it('accepts a directory prefix only on a path boundary', () => {
     // workspace "/tmp/ws" must not allow "/tmp/ws-evil/x.hwpx".
     const sibling = workspace + '-evil';

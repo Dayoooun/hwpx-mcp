@@ -64,7 +64,9 @@ export function allowedRoots(env: NodeJS.ProcessEnv = process.env): string[] {
 
 function isInside(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+  // Only a real `..` component escapes; a name like `..report.hwpx` stays inside.
+  const escapes = relative === '..' || relative.startsWith('..' + path.sep);
+  return !escapes && !path.isAbsolute(relative);
 }
 
 function checkCommon(raw: unknown, label: string): string {
